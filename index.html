@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Supplier Catalog Lookup (Append-Only)</title>
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --card: #ffffff;
+      --text: #181a1f;
+      --muted: #5d6470;
+      --border: #dfe3ea;
+      --accent: #1f5eff;
+      --accent-hover: #1749cc;
+      --tag-bg: #eef2ff;
+      --tag-text: #274690;
+      --price-bg: #eef8f2;
+      --price-text: #1b6b3e;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+    }
+
+    .container {
+      max-width: 820px;
+      margin: 32px auto;
+      padding: 0 16px;
+    }
+
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+
+    h1 { margin: 0; font-size: 1.35rem; }
+    .subtitle { margin: 2px 0 0; color: var(--muted); font-size: 0.9rem; }
+
+    .btn-add {
+      width: 44px;
+      height: 44px;
+      border-radius: 999px;
+      border: none;
+      background: var(--accent);
+      color: #fff;
+      font-size: 1.6rem;
+      line-height: 1;
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+    .btn-add:hover { background: var(--accent-hover); }
+
+    .search-box {
+      width: 100%;
+      padding: 12px 14px;
+      font-size: 1rem;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--card);
+      margin-bottom: 16px;
+    }
+
+    .results { display: grid; gap: 10px; }
+
+    .item-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .item-name { font-weight: 600; font-size: 1.02rem; }
+    .tags { display: flex; flex-wrap: wrap; gap: 6px; }
+
+    .tag {
+      font-size: 0.82rem;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-weight: 500;
+    }
+    .tag-supplier { background: var(--tag-bg); color: var(--tag-text); }
+    .tag-price { background: var(--price-bg); color: var(--price-text); }
+
+    .empty {
+      text-align: center;
+      color: var(--muted);
+      padding: 28px 12px;
+      background: var(--card);
+      border: 1px dashed var(--border);
+      border-radius: 10px;
+    }
+
+    .backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 20, 30, 0.45);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .backdrop.open { display: flex; }
+
+    .modal {
+      width: 100%;
+      max-width: 440px;
+      background: var(--card);
+      border-radius: 12px;
+      padding: 20px;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.18);
+    }
+
+    .modal h2 { margin: 0 0 14px; font-size: 1.15rem; }
+    .field { margin-bottom: 12px; }
+    .field label { display: block; font-size: 0.86rem; color: var(--muted); margin-bottom: 4px; }
+    .field input, .field select {
+      width: 100%;
+      padding: 10px 12px;
+      font-size: 0.95rem;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: #fff;
+    }
+
+    .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+    .btn {
+      padding: 9px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #fff;
+      cursor: pointer;
+      font-size: 0.92rem;
+    }
+    .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+    .status { margin-top: 12px; font-size: 0.85rem; color: var(--muted); min-height: 1.2em; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>Catalog Search</h1>
+        <p class="subtitle">Quick lookup with supplier &amp; pricing tags (append-only)</p>
+      </div>
+      <button class="btn-add" id="openModalBtn" type="button" title="Add entry" aria-label="Add entry">+</button>
+    </header>
+
+    <input
+      id="searchInput"
+      class="search-box"
+      type="search"
+      placeholder="Search item, supplier, or pricing tag..."
+      autocomplete="off"
+    />
+
+    <div id="results" class="results"></div>
+    <div id="status" class="status"></div>
+  </div>
+
+  <div class="backdrop" id="modalBackdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal">
+      <h2 id="modalTitle">Add Supplier Entry</h2>
+      <form id="addForm">
+        <div class="field">
+          <label for="supplierSelect">Supplier</label>
+          <select id="supplierSelect" required></select>
+        </div>
+        <div class="field">
+          <label for="itemInput">Item / Material Name</label>
+          <input id="itemInput" type="text" required placeholder="e.g., Bergamot Calabrian Oil" />
+        </div>
+        <div class="field">
+          <label for="priceTagInput">Pricing Descriptor Tag</label>
+          <input id="priceTagInput" type="text" required placeholder="e.g., Mid-tier, Wholesale, ₱1,200/100g" />
+        </div>
+        <div class="modal-actions">
+          <button class="btn" type="button" id="cancelBtn">Cancel</button>
+          <button class="btn btn-primary" type="submit" id="submitBtn">Add Entry</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    // Optional: paste your Google Apps Script Web App URL here to sync with Google Sheets.
+    // Leave empty ("") to test UI + local browser append-only storage first.
+    const API_URL = "";
+
+    const BASE_SUPPLIERS = ["Supplier A", "Supplier B", "Supplier C", "Supplier D"];
+    const BASE_ENTRIES = [
+      { item: "Item Alpha", supplier: "Supplier A", priceTag: "Budget" },
+      { item: "Item Alpha", supplier: "Supplier C", priceTag: "Mid" },
+      { item: "Item Beta", supplier: "Supplier B", priceTag: "Premium" }
+    ];
+
+    const STORAGE_KEY = "append_only_catalog_v1";
+    let remoteEntries = [];
+
+    function loadLocalEntries() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed) ? parsed : [];
+      } catch {
+        return [];
+      }
+    }
+
+    function saveLocalEntry(entry) {
+      const current = loadLocalEntries();
+      current.push(entry);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(current));
+    }
+
+    function getAllEntries() {
+      return API_URL ? [...BASE_ENTRIES, ...remoteEntries] : [...BASE_ENTRIES, ...loadLocalEntries()];
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function populateSupplierDropdown() {
+      const select = document.getElementById("supplierSelect");
+      const extraSuppliers = getAllEntries().map((e) => e.supplier);
+      const uniqueSuppliers = [...new Set([...BASE_SUPPLIERS, ...extraSuppliers])];
+      select.innerHTML = uniqueSuppliers
+        .map((s) => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`)
+        .join("");
+    }
+
+    function groupByItem(entries) {
+      const map = new Map();
+      for (const entry of entries) {
+        const key = entry.item.trim().toLowerCase();
+        if (!map.has(key)) map.set(key, { item: entry.item.trim(), offers: [] });
+        map.get(key).offers.push({
+          supplier: entry.supplier.trim(),
+          priceTag: entry.priceTag.trim()
+        });
+      }
+      return [...map.values()];
+    }
+
+    function render() {
+      const q = document.getElementById("searchInput").value.trim().toLowerCase();
+      const grouped = groupByItem(getAllEntries());
+      const filtered = q
+        ? grouped.filter((g) =>
+            g.item.toLowerCase().includes(q) ||
+            g.offers.some((o) =>
+              o.supplier.toLowerCase().includes(q) || o.priceTag.toLowerCase().includes(q)
+            )
+          )
+        : grouped;
+
+      const container = document.getElementById("results");
+      if (!filtered.length) {
+        container.innerHTML = `<div class="empty">No matching items found.</div>`;
+        return;
+      }
+
+      container.innerHTML = filtered.map((g) => {
+        const tagsHtml = g.offers.map((o) => `
+          <span class="tag tag-supplier">${escapeHtml(o.supplier)}</span>
+          <span class="tag tag-price">${escapeHtml(o.priceTag)}</span>
+        `).join("");
+
+        return `
+          <article class="item-card">
+            <div class="item-name">${escapeHtml(g.item)}</div>
+            <div class="tags">${tagsHtml}</div>
+          </article>
+        `;
+      }).join("");
+    }
+
+    async function loadRemoteEntries() {
+      if (!API_URL) {
+        document.getElementById("status").textContent = "Local append-only mode (connect API_URL for Google Sheets).";
+        return;
+      }
+      document.getElementById("status").textContent = "Syncing with Google Sheets...";
+      try {
+        const res = await fetch(API_URL, { method: "GET" });
+        const data = await res.json();
+        remoteEntries = Array.isArray(data.entries) ? data.entries : [];
+        document.getElementById("status").textContent = "Synced with Google Sheets.";
+      } catch {
+        document.getElementById("status").textContent = "Could not load Google Sheets entries; showing base items.";
+      }
+    }
+
+    const backdrop = document.getElementById("modalBackdrop");
+    document.getElementById("openModalBtn").addEventListener("click", () => {
+      populateSupplierDropdown();
+      backdrop.classList.add("open");
+      document.getElementById("itemInput").focus();
+    });
+    document.getElementById("cancelBtn").addEventListener("click", () => backdrop.classList.remove("open"));
+    backdrop.addEventListener("click", (e) => { if (e.target === backdrop) backdrop.classList.remove("open"); });
+
+    document.getElementById("addForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const supplier = document.getElementById("supplierSelect").value.trim();
+      const item = document.getElementById("itemInput").value.trim();
+      const priceTag = document.getElementById("priceTagInput").value.trim();
+      if (!supplier || !item || !priceTag) return;
+
+      const entry = { supplier, item, priceTag };
+      const submitBtn = document.getElementById("submitBtn");
+      submitBtn.disabled = true;
+
+      try {
+        if (API_URL) {
+          await fetch(API_URL, {
+            method: "POST",
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            body: JSON.stringify(entry)
+          });
+          await loadRemoteEntries();
+        } else {
+          saveLocalEntry(entry);
+        }
+        e.target.reset();
+        backdrop.classList.remove("open");
+        populateSupplierDropdown();
+        render();
+      } finally {
+        submitBtn.disabled = false;
+      }
+    });
+
+    document.getElementById("searchInput").addEventListener("input", render);
+
+    (async function init() {
+      populateSupplierDropdown();
+      render();
+      await loadRemoteEntries();
+      populateSupplierDropdown();
+      render();
+    })();
+  </script>
+</body>
+</html>
